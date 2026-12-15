@@ -1,0 +1,7 @@
+[[projects]]
+name = "NEST Digital Billing Hub (Local)"
+exec = ["cd", "/mnt/Windows/Users/ggame/Documents/Developments/scg/nest-digital-billing-hub", "&&", "tmux", "new-session", "-A", "-s", "nest"]
+
+[[projects]]
+name = "Nest Digital Billing Hub (Home Labs)"
+exec = ["ssh", "homelabs@home-labs", "'cd /srv/share/scg/nest-digital-billing-hub && tmux new-session -A -s nest'"]
