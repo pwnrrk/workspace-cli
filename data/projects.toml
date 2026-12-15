@@ -1,7 +1,14 @@
+# Sample config. Copy to ~/.config/ws/projects.toml
+
 [[projects]]
-name = "NEST Digital Billing Hub (Local)"
-exec = ["cd", "/mnt/Windows/Users/ggame/Documents/Developments/scg/nest-digital-billing-hub", "&&", "tmux", "new-session", "-A", "-s", "nest"]
+name = "Nest Digital Billing Hub (Local)"
+alias = ["nest"]
+dir = "/mnt/Windows/Users/ggame/Documents/Developments/scg/nest-digital-billing-hub"
+tmux = "nest"
 
 [[projects]]
 name = "Nest Digital Billing Hub (Home Labs)"
-exec = ["ssh", "homelabs@home-labs", "'cd /srv/share/scg/nest-digital-billing-hub && tmux new-session -A -s nest'"]
+alias = ["nesth"]
+host = "homelabs@home-labs"
+dir = "/srv/share/scg/nest-digital-billing-hub"
+tmux = "nest"
