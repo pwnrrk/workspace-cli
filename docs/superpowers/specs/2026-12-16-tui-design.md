@@ -3,7 +3,7 @@
 **Intent:** replace the numbered picker with the layout from
 [Figma](https://www.figma.com/design/qtwupFG5J6cNYpp7FXIO19/Example-Workspace-Management-CLI):
 app name + project list left, highlighted project's info right, key hints in a footer.
-Gruvbox `#282828` background, `#ebdbb2` rounded borders.
+Rounded borders; colors come from the terminal colorscheme (no fixed background).
 
 **Behavior**
 - `ws` opens the TUI. A query matching several projects opens it with only those.
