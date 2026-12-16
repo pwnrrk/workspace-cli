@@ -100,9 +100,14 @@ impl App {
     fn replace(&mut self, loaded: Result<Vec<Project>>) {
         match loaded {
             Ok(projects) => {
+                let was = self.selected().map(|p| p.name.clone());
                 self.projects = projects;
                 self.error = None;
-                self.cursor = self.cursor.min(self.visible().len().saturating_sub(1));
+                // Follow the project, not the row: the edit may have reordered the list.
+                let visible = self.visible();
+                let found = visible.iter().position(|p| Some(&p.name) == was.as_ref());
+                let last = visible.len().saturating_sub(1);
+                self.cursor = found.unwrap_or(self.cursor.min(last));
             }
             Err(e) => self.error = Some(e),
         }
@@ -219,8 +224,14 @@ fn draw(frame: &mut Frame, app: &App) {
         area,
     );
 
+    // A parse error spans several lines, and the last one says what is wrong.
+    let error = app.error.as_deref().filter(|_| !app.searching);
+    let footer_height = match error {
+        Some(e) => (e.trim().lines().count() as u16 + 4).min(12),
+        None => 3,
+    };
     let [content, footer] =
-        Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).areas(area);
+        Layout::vertical([Constraint::Min(0), Constraint::Length(footer_height)]).areas(area);
     let [sider, main] =
         Layout::horizontal([Constraint::Percentage(38), Constraint::Min(0)]).areas(content);
     let [header, nav] = Layout::vertical([Constraint::Length(3), Constraint::Min(0)]).areas(sider);
@@ -251,15 +262,26 @@ fn draw(frame: &mut Frame, app: &App) {
     };
     frame.render_widget(details.wrap(Wrap { trim: false }), main);
 
-    let hint = if let Some(error) = &app.error {
-        Line::from(format!("{}  (e edit again)", error.replace('\n', " ")))
-            .fg(Color::Rgb(0xfb, 0x49, 0x34))
+    let hint: Vec<Line> = if let Some(error) = error {
+        let red = Color::Rgb(0xfb, 0x49, 0x34);
+        let mut lines = vec![Line::from("e edit again   q quit").bold()];
+        lines.extend(error.trim().lines().map(|l| Line::from(l).fg(red)));
+        lines
     } else if app.searching {
-        Line::from(format!("/{}█   enter open   esc clear", app.filter))
+        vec![Line::from(format!(
+            "/{}█   enter open   esc clear",
+            app.filter
+        ))]
     } else {
-        Line::from("↑↓/jk move   enter open   / search   e edit   ? keys   q quit")
+        vec![Line::from(
+            "↑↓/jk move   enter open   / search   e edit   ? keys   q quit",
+        )]
     };
-    frame.render_widget(Paragraph::new(hint).block(panel("")), footer);
+    let mut hint = Paragraph::new(hint).block(panel(""));
+    if error.is_some() {
+        hint = hint.wrap(Wrap { trim: false });
+    }
+    frame.render_widget(hint, footer);
 
     if app.help {
         let keys = [
@@ -418,5 +440,35 @@ mod tests {
         }
         a.help = true;
         render(&a, 5, 2);
+    }
+
+    #[test]
+    fn reload_keeps_the_selected_project() {
+        let mut a = app();
+        press(&mut a, KeyCode::Char('j'));
+        let toml = "[[projects]]\nname='New'\ndir='/n'\n[[projects]]\nname='Alpha'\ndir='/a'\n[[projects]]\nname='Bravo'\ndir='/b'";
+        a.replace(Ok(crate::parse(toml).unwrap().projects));
+        assert_eq!(name(&a), Some("Bravo"));
+    }
+
+    #[test]
+    fn search_input_is_visible_after_a_reload_error() {
+        let mut a = app();
+        a.replace(Err("bad toml".into()));
+        typed(&mut a, "/br");
+        assert!(render(&a, 100, 24).contains("/br█"));
+    }
+
+    #[test]
+    fn error_cause_is_visible() {
+        let mut a = app();
+        a.replace(Err(
+            crate::parse("[[projects]]\nname = 'x'\ndir = /a").unwrap_err()
+        ));
+        let cause = a.error.clone().unwrap();
+        let cause = cause.trim().lines().last().unwrap();
+        let screen = render(&a, 90, 30);
+        assert!(screen.contains(&cause[..30]), "{screen}");
+        assert!(screen.contains("e edit again"));
     }
 }
