@@ -6,6 +6,8 @@ use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod tui;
+
 use serde::Deserialize;
 
 const HELP: &str = "\
@@ -35,7 +37,7 @@ struct Config {
     projects: Vec<Project>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Project {
     name: String,
