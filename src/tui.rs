@@ -1,6 +1,13 @@
 //! The interactive project picker.
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::Frame;
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::layout::{Constraint, Layout};
+use ratatui::style::{Color, Style, Stylize};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{
+    Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph, Wrap,
+};
 
 use crate::{Project, Result};
 
@@ -102,6 +109,184 @@ impl App {
     }
 }
 
+// Gruvbox, from the Figma file.
+const BG: Color = Color::Rgb(0x28, 0x28, 0x28);
+const BORDER: Color = Color::Rgb(0xeb, 0xdb, 0xb2);
+
+/// Run the picker. `None` means the user quit without choosing.
+/// With a query, only the projects matching it are listed.
+pub fn pick(query: Option<&str>) -> Result<Option<Project>> {
+    let load = || -> Result<Vec<Project>> {
+        let all = crate::load()?.projects;
+        Ok(match query {
+            Some(q) => crate::find(&all, q).into_iter().cloned().collect(),
+            None => all,
+        })
+    };
+    let projects = load()?;
+    if projects.is_empty() {
+        return Err("no projects yet; run `ws add` inside one".into());
+    }
+    let mut app = App::new(projects);
+    let err = |e: std::io::Error| format!("terminal error: {e}");
+    let mut terminal = ratatui::try_init().map_err(err)?;
+    let result = loop {
+        if let Err(e) = terminal.draw(|frame| draw(frame, &app)) {
+            break Err(err(e));
+        }
+        let key = match event::read() {
+            Ok(Event::Key(key)) if key.kind != KeyEventKind::Release => key,
+            Ok(_) => continue,
+            Err(e) => break Err(err(e)),
+        };
+        match app.key(key) {
+            Action::None => {}
+            Action::Quit => break Ok(None),
+            Action::Open => break Ok(app.selected().cloned()),
+            Action::Edit => {
+                // The editor needs the normal terminal to itself.
+                ratatui::restore();
+                let edited = crate::edit();
+                terminal = match ratatui::try_init() {
+                    Ok(t) => t,
+                    Err(e) => break Err(err(e)),
+                };
+                app.replace(edited.and_then(|code| match code {
+                    0 => load(),
+                    code => Err(format!("editor exited with status {code}")),
+                }));
+            }
+        }
+    };
+    ratatui::restore();
+    result
+}
+
+fn panel(title: &str) -> Block<'_> {
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(BORDER))
+        .padding(Padding::horizontal(1));
+    if title.is_empty() {
+        block
+    } else {
+        block
+            .title(format!(" {title} "))
+            .title_style(Style::new().bold())
+    }
+}
+
+fn info(p: &Project) -> Vec<Line<'static>> {
+    let kind = match (&p.exec, &p.host, &p.tmux) {
+        (Some(_), _, _) => "custom command",
+        (_, Some(_), Some(_)) => "ssh + tmux",
+        (_, Some(_), None) => "ssh",
+        (_, None, Some(_)) => "local + tmux",
+        (_, None, None) => "local",
+    };
+    let field = |label: &str, value: &str| {
+        Line::from(vec![
+            Span::from(format!("{label:<7}")).fg(BORDER),
+            Span::from(value.to_string()),
+        ])
+    };
+    let mut lines = vec![Line::default()];
+    if !p.alias.is_empty() {
+        lines.push(field("Alias", &p.alias.join(", ")));
+    }
+    lines.push(field("Type", kind));
+    for (label, value) in [("Host", &p.host), ("Dir", &p.dir), ("tmux", &p.tmux)] {
+        if let Some(value) = value {
+            lines.push(field(label, value));
+        }
+    }
+    let argv = crate::command_for(p, std::env::var_os("TMUX").is_some());
+    let command = if argv[0] == "sh" {
+        argv[2].clone()
+    } else {
+        argv.join(" ")
+    };
+    lines.push(Line::default());
+    lines.push(Line::from("Command").fg(BORDER));
+    lines.extend(command.lines().map(|l| Line::from(l.to_string())));
+    lines
+}
+
+fn draw(frame: &mut Frame, app: &App) {
+    let area = frame.area();
+    frame.render_widget(
+        Block::new().style(Style::new().bg(BG).fg(Color::White)),
+        area,
+    );
+
+    let [content, footer] =
+        Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).areas(area);
+    let [sider, main] =
+        Layout::horizontal([Constraint::Percentage(38), Constraint::Min(0)]).areas(content);
+    let [header, nav] = Layout::vertical([Constraint::Length(3), Constraint::Min(0)]).areas(sider);
+
+    frame.render_widget(
+        Paragraph::new(" ws ").bold().centered().block(panel("")),
+        header,
+    );
+
+    let visible = app.visible();
+    if visible.is_empty() {
+        frame.render_widget(
+            Paragraph::new("No matches").dim().block(panel("Projects")),
+            nav,
+        );
+    } else {
+        let list = List::new(visible.iter().map(|p| ListItem::new(p.name.as_str())))
+            .block(panel("Projects"))
+            .highlight_symbol("▸ ")
+            .highlight_style(Style::new().fg(BG).bg(BORDER));
+        let mut state = ListState::default().with_selected(Some(app.cursor));
+        frame.render_stateful_widget(list, nav, &mut state);
+    }
+
+    let details = match app.selected() {
+        Some(p) => Paragraph::new(info(p)).block(panel(&p.name)),
+        None => Paragraph::new("").block(panel("")),
+    };
+    frame.render_widget(details.wrap(Wrap { trim: false }), main);
+
+    let hint = if let Some(error) = &app.error {
+        Line::from(format!("{}  (e edit again)", error.replace('\n', " ")))
+            .fg(Color::Rgb(0xfb, 0x49, 0x34))
+    } else if app.searching {
+        Line::from(format!("/{}█   enter open   esc clear", app.filter))
+    } else {
+        Line::from("↑↓/jk move   enter open   / search   e edit   ? keys   q quit")
+    };
+    frame.render_widget(Paragraph::new(hint).block(panel("")), footer);
+
+    if app.help {
+        let keys = [
+            "j  ↓     move down",
+            "k  ↑     move up",
+            "enter    open project",
+            "/        search name or alias",
+            "esc      clear search",
+            "e        edit config",
+            "q  ^C    quit",
+            "",
+            "press any key to close",
+        ];
+        let popup = area.centered(
+            Constraint::Length(38),
+            Constraint::Length(keys.len() as u16 + 2),
+        );
+        frame.render_widget(Clear, popup);
+        frame.render_widget(
+            Paragraph::new(keys.map(Line::from).to_vec())
+                .style(Style::new().bg(BG).fg(Color::White))
+                .block(panel("Keys")),
+            popup,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,8 +385,38 @@ mod tests {
         assert_eq!(press(&mut a, KeyCode::Char('e')), Action::Edit);
         press(&mut a, KeyCode::Char('j'));
         press(&mut a, KeyCode::Char('j'));
-        a.replace(Ok(crate::parse("[[projects]]\nname='Solo'\ndir='/s'").unwrap().projects));
+        a.replace(Ok(crate::parse("[[projects]]\nname='Solo'\ndir='/s'")
+            .unwrap()
+            .projects));
         assert_eq!(name(&a), Some("Solo"));
         assert!(a.error.is_none());
+    }
+
+    fn render(app: &App, width: u16, height: u16) -> String {
+        let backend = ratatui::backend::TestBackend::new(width, height);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        buffer.content.iter().map(|c| c.symbol()).collect()
+    }
+
+    #[test]
+    fn draws_layout() {
+        let screen = render(&app(), 100, 24);
+        for text in [
+            " ws ", "Projects", "Alpha", "Bravo", "Charlie", "one", "/a", "q quit", "╭",
+        ] {
+            assert!(screen.contains(text), "missing {text:?}");
+        }
+    }
+
+    #[test]
+    fn tiny_terminal_does_not_panic() {
+        let mut a = app();
+        for (w, h) in [(1, 1), (10, 3), (30, 8)] {
+            render(&a, w, h);
+        }
+        a.help = true;
+        render(&a, 5, 2);
     }
 }

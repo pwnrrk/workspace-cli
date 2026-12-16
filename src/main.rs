@@ -2,7 +2,7 @@
 
 use std::env;
 use std::fs;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -76,6 +76,7 @@ fn run(mut args: Vec<String>) -> Result<i32> {
         ["add"] => add(None)?,
         ["add", name] => add(Some(name))?,
         ["edit"] => return edit(),
+        [] if interactive() => return pick_tui(None, dry_run),
         [] => {
             let config = load()?;
             let all: Vec<&Project> = config.projects.iter().collect();
@@ -100,6 +101,7 @@ fn run(mut args: Vec<String>) -> Result<i32> {
             let project = match found.as_slice() {
                 [] => return Err(format!("no project matches '{query}' (try `ws ls`)")),
                 [only] => only,
+                _ if interactive() => return pick_tui(Some(query), dry_run),
                 many => pick(many)?,
             };
             return open(project, dry_run);
@@ -107,6 +109,17 @@ fn run(mut args: Vec<String>) -> Result<i32> {
         _ => return Err(format!("unknown arguments\n\n{HELP}")),
     }
     Ok(0)
+}
+
+fn interactive() -> bool {
+    io::stdin().is_terminal() && io::stdout().is_terminal()
+}
+
+fn pick_tui(query: Option<&str>, dry_run: bool) -> Result<i32> {
+    match tui::pick(query)? {
+        Some(project) => open(&project, dry_run),
+        None => Ok(0),
+    }
 }
 
 // ---------- config ----------

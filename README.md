@@ -10,13 +10,17 @@ Open a project by name instead of retyping `cd` / `ssh` / `tmux` commands.
 
 ## Use
 
-    ws              pick from a list
+    ws              pick from the TUI (numbered list if there is no terminal)
     ws nest         open by alias, name, or part of either
     ws -            switch back to the previous project
     ws ls           list projects
     ws add [name]   add the current directory
     ws edit         edit the config in $EDITOR
     ws -n nest      show the command without running it
+
+In the TUI: `j`/`k` or arrows move, `/` searches, `Enter` opens, `e` edits the
+config, `?` shows the keys, `q` quits. A query that matches several projects
+opens the TUI with just those.
 
 ## Config
 
