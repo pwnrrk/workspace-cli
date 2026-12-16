@@ -114,10 +114,6 @@ impl App {
     }
 }
 
-// Gruvbox, from the Figma file.
-const BG: Color = Color::Rgb(0x28, 0x28, 0x28);
-const BORDER: Color = Color::Rgb(0xeb, 0xdb, 0xb2);
-
 /// Run the picker. `None` means the user quit without choosing.
 /// With a query, only the projects matching it are listed.
 pub fn pick(query: Option<&str>) -> Result<Option<Project>> {
@@ -170,7 +166,6 @@ pub fn pick(query: Option<&str>) -> Result<Option<Project>> {
 fn panel(title: &str) -> Block<'_> {
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(BORDER))
         .padding(Padding::horizontal(1));
     if title.is_empty() {
         block
@@ -191,7 +186,7 @@ fn info(p: &Project) -> Vec<Line<'static>> {
     };
     let field = |label: &str, value: &str| {
         Line::from(vec![
-            Span::from(format!("{label:<7}")).fg(BORDER),
+            Span::from(format!("{label:<7}")),
             Span::from(value.to_string()),
         ])
     };
@@ -212,18 +207,13 @@ fn info(p: &Project) -> Vec<Line<'static>> {
         argv.join(" ")
     };
     lines.push(Line::default());
-    lines.push(Line::from("Command").fg(BORDER));
+    lines.push(Line::from("Command"));
     lines.extend(command.lines().map(|l| Line::from(l.to_string())));
     lines
 }
 
 fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
-    frame.render_widget(
-        Block::new().style(Style::new().bg(BG).fg(Color::White)),
-        area,
-    );
-
     // A parse error spans several lines, and the last one says what is wrong.
     let error = app.error.as_deref().filter(|_| !app.searching);
     let footer_height = match error {
@@ -251,7 +241,7 @@ fn draw(frame: &mut Frame, app: &App) {
         let list = List::new(visible.iter().map(|p| ListItem::new(p.name.as_str())))
             .block(panel("Projects"))
             .highlight_symbol("▸ ")
-            .highlight_style(Style::new().fg(BG).bg(BORDER));
+            .highlight_style(Style::new().reversed());
         let mut state = ListState::default().with_selected(Some(app.cursor));
         frame.render_stateful_widget(list, nav, &mut state);
     }
@@ -263,9 +253,8 @@ fn draw(frame: &mut Frame, app: &App) {
     frame.render_widget(details.wrap(Wrap { trim: false }), main);
 
     let hint: Vec<Line> = if let Some(error) = error {
-        let red = Color::Rgb(0xfb, 0x49, 0x34);
         let mut lines = vec![Line::from("e edit again   q quit").bold()];
-        lines.extend(error.trim().lines().map(|l| Line::from(l).fg(red)));
+        lines.extend(error.trim().lines().map(|l| Line::from(l).fg(Color::Red)));
         lines
     } else if app.searching {
         vec![Line::from(format!(
@@ -301,9 +290,7 @@ fn draw(frame: &mut Frame, app: &App) {
         );
         frame.render_widget(Clear, popup);
         frame.render_widget(
-            Paragraph::new(keys.map(Line::from).to_vec())
-                .style(Style::new().bg(BG).fg(Color::White))
-                .block(panel("Keys")),
+            Paragraph::new(keys.map(Line::from).to_vec()).block(panel("Keys")),
             popup,
         );
     }
@@ -470,5 +457,43 @@ mod tests {
         let screen = render(&a, 90, 30);
         assert!(screen.contains(&cause[..30]), "{screen}");
         assert!(screen.contains("e edit again"));
+    }
+
+    #[test]
+    fn colors_come_from_the_terminal_theme() {
+        use ratatui::style::{Color, Modifier};
+        let draw_cells = |app: &App| {
+            let backend = ratatui::backend::TestBackend::new(100, 30);
+            let mut terminal = ratatui::Terminal::new(backend).unwrap();
+            terminal.draw(|f| draw(f, app)).unwrap();
+            terminal.backend().buffer().content.clone()
+        };
+        let mut a = app();
+        let normal = draw_cells(&a);
+        assert!(
+            normal
+                .iter()
+                .any(|c| c.modifier.contains(Modifier::REVERSED))
+        );
+        assert!(
+            normal
+                .iter()
+                .all(|c| c.fg == Color::Reset && c.bg == Color::Reset)
+        );
+        a.help = true;
+        assert!(
+            draw_cells(&a)
+                .iter()
+                .all(|c| c.fg == Color::Reset && c.bg == Color::Reset)
+        );
+        a.help = false;
+        a.replace(Err("bad toml".into()));
+        let failed = draw_cells(&a);
+        assert!(failed.iter().any(|c| c.fg == Color::Red));
+        assert!(
+            failed
+                .iter()
+                .all(|c| matches!(c.fg, Color::Reset | Color::Red) && c.bg == Color::Reset)
+        );
     }
 }
