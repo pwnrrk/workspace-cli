@@ -1,14 +1,15 @@
 # Sample config. Copy to ~/.config/ws/projects.toml
 
 [[projects]]
-name = "Nest Digital Billing Hub (Local)"
-alias = ["nest"]
-dir = "/mnt/Windows/Users/ggame/Documents/Developments/scg/nest-digital-billing-hub"
-tmux = "nest"
-
-[[projects]]
 name = "Nest Digital Billing Hub (Home Labs)"
-alias = ["nesth"]
+alias = ["nest"]
 host = "homelabs@home-labs"
 dir = "/srv/share/scg/nest-digital-billing-hub"
 tmux = "nest"
+
+[[projects]]
+name = "Kronos ZAP"
+alias = ["kronos"]
+host = "homelabs@home-labs"
+dir = "/srv/share/scg/kronos-zap"
+tmux = "kronos-zap"

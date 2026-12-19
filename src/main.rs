@@ -126,6 +126,7 @@ fn pick_tui(query: Option<&str>, dry_run: bool) -> Result<i32> {
 
 fn home() -> Result<PathBuf> {
     env::var_os("HOME")
+        .or_else(|| env::var_os("USERPROFILE"))
         .map(PathBuf::from)
         .ok_or_else(|| "HOME is not set".into())
 }

@@ -227,7 +227,7 @@ fn draw(frame: &mut Frame, app: &App) {
     let [header, nav] = Layout::vertical([Constraint::Length(3), Constraint::Min(0)]).areas(sider);
 
     frame.render_widget(
-        Paragraph::new(" ws ").bold().centered().block(panel("")),
+        Paragraph::new(" Tmux Workspace Launcher ").bold().centered().block(panel("")),
         header,
     );
 
